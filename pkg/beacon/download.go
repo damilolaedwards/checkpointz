@@ -380,6 +380,20 @@ func (d *Default) downloadAndStoreBeaconState(ctx context.Context, stateRoot pha
 		return nil
 	}
 
+	// Check which state the node actually has at this slot before downloading it.
+	// A node that is behind can answer a by-slot state request with a state from a
+	// different chain view (e.g. its stale head dialed forward through empty slots)
+	// instead of erroring; its claimed root won't match the state root committed to
+	// in the block, so skip it and let the caller retry with another node.
+	claimedRoot, err := node.Beacon.FetchBeaconStateRoot(ctx, eth.SlotAsString(slot))
+	if err != nil {
+		return fmt.Errorf("failed to fetch state root for slot %d: %w", slot, err)
+	}
+
+	if claimedRoot != stateRoot {
+		return fmt.Errorf("node %s has a different state at slot %d: %#x, expected %#x", node.Config.Name, slot, claimedRoot, stateRoot)
+	}
+
 	beaconState, err := node.Beacon.FetchBeaconState(ctx, eth.SlotAsString(slot))
 	if err != nil {
 		return fmt.Errorf("failed to fetch beacon state: %w", err)
